@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Nagy-Magyarország visszafoglalása - Precíziós Monitor</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        :root { --gold: #ffd700; --red: #ff3333; --bg: #0a0a0a; }
+        body { font-family: 'Consolas', monospace; margin: 0; background: var(--bg); color: white; overflow: hidden; }
+        header { 
+            position: absolute; top: 0; width: 100%; z-index: 1001;
+            background: rgba(10, 10, 10, 0.95); border-bottom: 2px solid var(--red);
+            text-align: center; padding: 15px 0;
+        }
+        #map { height: 100vh; width: 100vw; background: #000; }
+        .pisi-form { display: flex; flex-direction: column; gap: 8px; color: #333; font-weight: bold; }
+        .pisi-form input { padding: 6px; border: 1px solid #999; border-radius: 4px; }
+        .pisi-form button { background: var(--red); color: white; border: none; padding: 10px; cursor: pointer; border-radius: 4px; }
+        .ui-panel {
+            position: absolute; bottom: 20px; left: 20px; z-index: 1000;
+            background: rgba(0,0,0,0.9); border: 1px solid var(--gold);
+            padding: 15px; width: 280px; pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+
+<header>
+    <div style="color: var(--gold); font-size: 1.2rem; font-weight: bold;">Nagy-Magyarország visszafoglalása - Precíziós Monitor</div>
+</header>
+
+<div class="ui-panel">
+    <div>Műveleti aktivitás: <b id="stat-count" style="color:var(--gold)">0</b></div>
+    <div id="log" style="font-size: 0.7rem; color: #00ff00; margin-top: 5px;">Műholdas kapcsolat aktív...</div>
+</div>
+
+<div id="map"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/@turf/turf@6/turf.min.js"></script>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+  import { getDatabase, ref, push, onChildAdded } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
+
+  const firebaseConfig = {
+    databaseURL: "https://nagy-magyarorszag-terkep-default-rtdb.europe-west1.firebasedatabase.app/"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db = getDatabase(app);
+  const pointsRef = ref(db, 'piss_points');
+
+  const map = L.map('map', { zoomControl: false }).setView([46.5, 19.5], 7);
+  
+  // Extra sötét katonai térkép réteg
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png').addTo(map);
+
+  // --- NAGY-FELBONTÁSÚ TÖRTÉNELMI HATÁRVONAL ---
+  const highResBorder = [
+    [17.15, 48.01], [16.85, 48.25], [17.10, 48.60], [17.45, 48.70], [18.00, 48.95], [18.85, 49.25], 
+    [19.20, 49.35], [19.55, 49.45], [19.85, 49.55], [20.20, 49.50], [20.85, 49.35], [21.45, 49.15], 
+    [21.80, 49.00], [22.35, 48.95], [22.75, 48.55], [23.10, 48.30], [23.45, 48.15], [24.15, 47.95], 
+    [24.65, 47.85], [25.15, 47.55], [25.75, 47.25], [26.25, 46.95], [26.50, 46.70], [26.75, 46.45], 
+    [26.60, 46.20], [26.45, 46.05], [26.15, 45.75], [25.85, 45.60], [25.65, 45.45], [25.20, 45.40], 
+    [24.85, 45.35], [24.45, 45.30], [24.05, 45.25], [23.80, 45.00], [23.55, 44.75], [23.10, 44.60], 
+    [22.75, 44.55], [22.35, 44.35], [21.80, 44.50], [21.45, 44.65], [21.15, 44.85], [20.80, 44.80], 
+    [20.45, 44.85], [19.85, 44.95], [19.45, 45.05], [19.15, 45.15], [18.65, 45.25], [18.20, 45.10], 
+    [17.85, 44.95], [17.40, 44.90], [16.95, 45.05], [16.50, 44.95], [16.15, 44.85], [15.80, 44.90], 
+    [15.65, 44.95], [15.35, 45.05], [15.05, 45.15], [14.70, 45.20], [14.35, 45.35], [14.45, 45.55], 
+    [14.55, 45.75], [15.00, 45.85], [15.45, 45.95], [15.85, 46.35], [16.15, 46.75], [16.25, 47.00], 
+    [16.35, 47.15], [16.40, 47.35], [16.45, 47.55], [16.55, 47.70], [16.65, 47.85], [16.90, 47.95], [17.15, 48.01]
+  ];
+
+  const borderLine = turf.lineString(highResBorder);
+  L.polyline(highResBorder.map(p => [p[1], p[0]]), {
+      color: '#ff0000', 
+      weight: 5, 
+      opacity: 0.7,
+      lineJoin: 'round'
+  }).addTo(map);
+
+  // Árnyékolt zóna a határon belül
+  L.polygon(highResBorder.map(p => [p[1], p[0]]), {
+      color: 'transparent',
+      fillColor: '#ff0000',
+      fillOpacity: 0.03
+  }).addTo(map);
+
+  onChildAdded(pointsRef, (data) => {
+    const p = data.val();
+    const radiusM = parseFloat(p.meters);
+
+    // Belső magpont
+    L.circleMarker([p.lat, p.lng], {
+        radius: 4, fillColor: 'white', color: 'gold', weight: 2, fillOpacity: 1
+    }).addTo(map);
+
+    // Realisztikus méter alapú kör (pisi sugár)
+    L.circle([p.lat, p.lng], {
+        radius: radiusM,
+        color: '#ffd700',
+        weight: 1,
+        dashArray: '2, 4',
+        fillColor: '#ffff00',
+        fillOpacity: 0.4
+    }).addTo(map).bindTooltip(`<b>${p.username}</b><br>${radiusM} méter`, {sticky: true});
+    
+    const countBox = document.getElementById('stat-count');
+    countBox.innerText = parseInt(countBox.innerText) + 1;
+  });
+
+  map.on('click', function(e) {
+    const pt = turf.point([e.latlng.lng, e.latlng.lat]);
+    const dist = turf.pointToLineDistance(pt, borderLine, {units: 'kilometers'});
+
+    // Szigorúbb 10km-es tűrés a pontosság érdekében
+    if (dist > 10) {
+        alert("A művelet csak a határvonal közvetlen közelében hajtható végre!");
+        return;
+    }
+
+    const formHTML = `
+        <div class="pisi-form">
+            <span style="font-size: 0.8rem; color: #666;">PRECÍZIÓS JELÖLÉS</span>
+            <input type="text" id="p_user" placeholder="Név / Nickname">
+            <input type="email" id="p_email" placeholder="Email (@-al)">
+            <input type="number" id="p_meters" placeholder="Távolság (0-10.0m)" step="0.1" min="0" max="10">
+            <button id="sendBtn">ADATOK RÖGZÍTÉSE</button>
+        </div>
+    `;
+
+    L.popup().setLatLng(e.latlng).setContent(formHTML).openOn(map);
+
+    setTimeout(() => {
+        document.getElementById('sendBtn').onclick = function() {
+            const u = document.getElementById('p_user').value;
+            const e_mail = document.getElementById('p_email').value;
+            const m = document.getElementById('p_meters').value;
+
+            if(!u || !e_mail.includes('@') || m < 0 || m > 10 || m === "") {
+                alert("Hiba: Érvénytelen email vagy távolság (max 10.0m)!");
+                return;
+            }
+
+            push(pointsRef, {
+                lat: e.latlng.lat,
+                lng: e.latlng.lng,
+                username: u,
+                email: e_mail,
+                meters: m,
+                timestamp: Date.now()
+            });
+            map.closePopup();
+        };
+    }, 100);
+  });
+</script>
+
+</body>
+</html>
