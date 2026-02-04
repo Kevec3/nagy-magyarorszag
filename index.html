@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Nagy-Magyarország visszafoglalása</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        :root { --gold: #ffd700; --red: #ff3333; --bg: #0a0a0a; }
+        body { font-family: 'Consolas', monospace; margin: 0; background: var(--bg); color: white; overflow: hidden; }
+        header { 
+            position: absolute; top: 0; width: 100%; z-index: 1001;
+            background: rgba(10, 10, 10, 0.95); border-bottom: 3px solid var(--red);
+            text-align: center; padding: 15px 0;
+        }
+        .instruction { font-size: 1.2rem; color: var(--gold); font-weight: bold; text-transform: uppercase; }
+        #map { height: 100vh; width: 100vw; cursor: crosshair; }
+        .ui-panel {
+            position: absolute; bottom: 20px; left: 20px; z-index: 1000;
+            background: rgba(0,0,0,0.9); border: 1px solid var(--gold);
+            padding: 15px; width: 280px; pointer-events: none;
+        }
+        #log { font-size: 0.75rem; color: #00ff00; height: 80px; overflow-y: auto; margin-top: 10px; border-top: 1px solid #333; }
+    </style>
+</head>
+<body>
+
+<header>
+    <div class="instruction">Jelöld be, hogy merre fogsz pisilni a cél érdekében!</div>
+</header>
+
+<div class="ui-panel">
+    <div>Közösségi szektorok: <b id="stat-count" style="color:var(--gold)">0</b></div>
+    <div id="log">Kapcsolódás a felhőhöz...</div>
+</div>
+
+<div id="map"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+  import { getDatabase, ref, push, onChildAdded } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
+
+  // A TE EGYEDI KONFIGURÁCIÓD
+  const firebaseConfig = {
+    databaseURL: "https://nagy-magyarorszag-terkep-default-rtdb.europe-west1.firebasedatabase.app/"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db = getDatabase(app);
+  const pointsRef = ref(db, 'piss_points');
+
+  const map = L.map('map', { zoomControl: false }).setView([47, 19.5], 7);
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png').addTo(map);
+
+  // Nagy-Magyarország határvonal (GeoJSON)
+  const historicBorder = [[17.15, 48.01], [16.85, 48.25], [17.1, 48.6], [17.5, 48.75], [18.25, 49.05], [18.85, 49.25], [19.55, 49.45], [20.15, 49.55], [20.85, 49.35], [21.45, 49.15], [22.35, 48.95], [22.75, 48.55], [23.45, 48.15], [24.15, 47.95], [24.65, 47.85], [25.15, 47.55], [25.75, 47.25], [26.75, 46.45], [26.45, 46.05], [26.15, 45.75], [25.65, 45.45], [24.85, 45.35], [24.05, 45.25], [23.55, 44.75], [22.75, 44.55], [22.35, 44.35], [21.45, 44.65], [21.15, 44.85], [20.45, 44.85], [19.85, 44.95], [19.15, 45.15], [18.65, 45.25], [17.85, 44.95], [16.95, 45.05], [16.15, 44.85], [15.65, 44.95], [15.05, 45.15], [14.35, 45.35], [14.55, 45.75], [15.45, 45.95], [15.85, 46.35], [16.15, 46.75], [16.35, 47.15], [16.45, 47.55], [16.65, 47.85], [17.15, 48.01]];
+  L.polyline(historicBorder.map(p => [p[1], p[0]]), {color: 'red', weight: 3, dashArray: '5, 10', opacity: 0.6}).addTo(map);
+
+  const logEl = document.getElementById('log');
+  const countEl = document.getElementById('stat-count');
+  let total = 0;
+
+  // Pontok fogadása ÉLŐBEN
+  onChildAdded(pointsRef, (data) => {
+    const p = data.val();
+    L.circleMarker([p.lat, p.lng], { 
+        radius: 6, fillColor: "#ffd700", color: "#fff", weight: 1, fillOpacity: 0.8 
+    }).addTo(map);
+    total++;
+    countEl.innerText = total;
+  });
+
+  // Kattintás -> Küldés a Firebase-nek
+  map.on('click', function(e) {
+    push(pointsRef, {
+      lat: e.latlng.lat,
+      lng: e.latlng.lng,
+      time: new Date().toISOString()
+    });
+    
+    const entry = document.createElement('div');
+    entry.innerHTML = `> Pont rögzítve a felhőben.`;
+    logEl.prepend(entry);
+  });
+
+  logEl.innerHTML = "Szerver kapcsolat: AKTÍV. Közösségi mód élesítve.";
+</script>
+
+</body>
+</html>
